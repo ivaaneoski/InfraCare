@@ -1,0 +1,32 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: infracare-worker
+  datasource:
+    url: jdbc:postgresql://${APP_DB_HOST:db-app}:${APP_DB_PORT:5432}/${APP_DB_NAME:infracare}
+    username: ${APP_DB_WORKER_USER:infracare_worker}
+    password: ${APP_DB_WORKER_PASSWORD:devpassword}
+
+management:
+  server:
+    port: 8082
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+infracare:
+  lab-mode: ${INFRACARE_LAB_MODE:true}
+  catalogue-path: ${INFRACARE_CATALOGUE_PATH:/config/recovery-actions.yml}
+  docker-host: ${DOCKER_HOST:tcp://socket-proxy:2375}
+  recovery:
+    require-separate-approver: ${INFRACARE_RECOVERY_REQUIRE_SEPARATE_APPROVER:true}
+  worker:
+    poll-interval-ms: ${INFRACARE_WORKER_POLL_INTERVAL_MS:3000}
+    instance-id: ${HOSTNAME:infracare-worker}

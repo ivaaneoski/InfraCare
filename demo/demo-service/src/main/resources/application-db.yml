@@ -1,0 +1,12 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://nw-orders-db:5432/orders}
+    username: ${SPRING_DATASOURCE_USERNAME:orders_app}
+    password: ${SPRING_DATASOURCE_PASSWORD:orders_pass}
+    hikari:
+      connection-timeout: 2000
+      validation-timeout: 1000
+management:
+  health:
+    db:
+      enabled: true

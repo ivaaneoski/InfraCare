@@ -1,0 +1,10 @@
+.git/
+.env
+.env.*
+**/target/
+**/node_modules/
+**/dist/
+**/*.log
+deploy/alertmanager/secrets/
+InfraCare_Project_Specification_v2.md
+IMPLEMENTATION_STATUS.md

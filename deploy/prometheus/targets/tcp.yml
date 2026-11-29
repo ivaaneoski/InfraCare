@@ -1,0 +1,7 @@
+- targets:
+    - nw-orders-db:5432
+  labels:
+    customer: northwind
+    service: nw-orders-db
+    tier: database
+    env: demo

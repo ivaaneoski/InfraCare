@@ -1,0 +1,462 @@
+name: infracare
+
+x-lab-service: &lab-service
+  restart: unless-stopped
+  labels:
+    infracare.lab: "true"
+  security_opt:
+    - "no-new-privileges:true"
+  cap_drop:
+    - ALL
+
+networks:
+  app: {}
+  obs: {}
+  lab: {}
+  control: {}
+
+volumes:
+  db_app_data: {}
+  demo_db_data: {}
+  prometheus_data: {}
+  alertmanager_data: {}
+  grafana_data: {}
+
+services:
+  db-app:
+    image: postgres:17.12-alpine
+    container_name: infracare-db-app
+    restart: unless-stopped
+    networks: [app, control]
+    mem_limit: 256m
+    environment:
+      POSTGRES_DB: ${APP_DB_NAME}
+      POSTGRES_USER: ${APP_DB_ADMIN_USER}
+      POSTGRES_PASSWORD: ${APP_DB_ADMIN_PASSWORD}
+      APP_DB_MIGRATOR_USER: ${APP_DB_MIGRATOR_USER}
+      APP_DB_MIGRATOR_PASSWORD: ${APP_DB_MIGRATOR_PASSWORD}
+      APP_DB_API_USER: ${APP_DB_API_USER}
+      APP_DB_API_PASSWORD: ${APP_DB_API_PASSWORD}
+      APP_DB_WORKER_USER: ${APP_DB_WORKER_USER}
+      APP_DB_WORKER_PASSWORD: ${APP_DB_WORKER_PASSWORD}
+    volumes:
+      - db_app_data:/var/lib/postgresql/data
+      - ./deploy/postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+    security_opt:
+      - "no-new-privileges:true"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${APP_DB_ADMIN_USER} -d ${APP_DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    profiles: [core, observability, full]
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: infracare-api
+    restart: unless-stopped
+    networks: [app, obs, lab]
+    mem_limit: 512m
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx320m -XX:+UseSerialGC -Xss512k"
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      APP_DB_HOST: db-app
+      APP_DB_PORT: 5432
+      APP_DB_NAME: ${APP_DB_NAME}
+      APP_DB_API_USER: ${APP_DB_API_USER}
+      APP_DB_API_PASSWORD: ${APP_DB_API_PASSWORD}
+      APP_DB_MIGRATOR_USER: ${APP_DB_MIGRATOR_USER}
+      APP_DB_MIGRATOR_PASSWORD: ${APP_DB_MIGRATOR_PASSWORD}
+      ALERTMANAGER_WEBHOOK_USER: ${ALERTMANAGER_WEBHOOK_USER}
+      ALERTMANAGER_WEBHOOK_PASSWORD: ${ALERTMANAGER_WEBHOOK_PASSWORD}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}
+      SEED_LEAD_PASSWORD: ${SEED_LEAD_PASSWORD}
+      SEED_ENGINEER_PASSWORD: ${SEED_ENGINEER_PASSWORD}
+      SEED_VIEWER_PASSWORD: ${SEED_VIEWER_PASSWORD}
+      INFRACARE_LAB_MODE: ${INFRACARE_LAB_MODE:-true}
+      LAB_TOKEN: ${LAB_TOKEN}
+      INFRACARE_RECOVERY_REQUIRE_SEPARATE_APPROVER: ${INFRACARE_RECOVERY_REQUIRE_SEPARATE_APPROVER:-true}
+      INFRACARE_RECOVERY_APPROVAL_EXPIRY_MINUTES: ${INFRACARE_RECOVERY_APPROVAL_EXPIRY_MINUTES:-15}
+      INFRACARE_INCIDENT_REOPEN_WINDOW_MINUTES: ${INFRACARE_INCIDENT_REOPEN_WINDOW_MINUTES:-10}
+      INFRACARE_INCIDENT_STABILITY_MINUTES: ${INFRACARE_INCIDENT_STABILITY_MINUTES:-2}
+      INFRACARE_VERIFY_MAX_ATTEMPTS: ${INFRACARE_VERIFY_MAX_ATTEMPTS:-12}
+      INFRACARE_VERIFY_INTERVAL_SECONDS: ${INFRACARE_VERIFY_INTERVAL_SECONDS:-5}
+      INFRACARE_PROBE_ALLOWED_HOSTS: ${INFRACARE_PROBE_ALLOWED_HOSTS}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_FROM: ${SMTP_FROM:-infracare@local.demo}
+      INFRACARE_PUBLIC_BASE_URL: ${INFRACARE_PUBLIC_BASE_URL:-http://127.0.0.1:8080}
+    volumes:
+      - ./deploy/recovery-actions.yml:/config/recovery-actions.yml:ro
+      - ./demo/runbooks:/config/runbooks:ro
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      db-app:
+        condition: service_healthy
+    profiles: [core, observability, full]
+
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: infracare-socket-proxy
+    restart: unless-stopped
+    networks: [control]
+    mem_limit: 32m
+    environment:
+      CONTAINERS: 1
+      POST: 1
+      INFO: 1
+      PING: 1
+      ALLOW_START: 1
+      ALLOW_STOP: 1
+      ALLOW_RESTARTS: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    security_opt:
+      - "no-new-privileges:true"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2375/_ping || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    profiles: [core, observability, full]
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    container_name: infracare-worker
+    restart: unless-stopped
+    networks: [control, obs]
+    mem_limit: 256m
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx128m -XX:+UseSerialGC -Xss512k"
+      APP_DB_HOST: db-app
+      APP_DB_PORT: 5432
+      APP_DB_NAME: ${APP_DB_NAME}
+      APP_DB_WORKER_USER: ${APP_DB_WORKER_USER}
+      APP_DB_WORKER_PASSWORD: ${APP_DB_WORKER_PASSWORD}
+      DOCKER_HOST: tcp://socket-proxy:2375
+      INFRACARE_LAB_MODE: ${INFRACARE_LAB_MODE:-true}
+      INFRACARE_RECOVERY_REQUIRE_SEPARATE_APPROVER: ${INFRACARE_RECOVERY_REQUIRE_SEPARATE_APPROVER:-true}
+      INFRACARE_WORKER_POLL_INTERVAL_MS: ${INFRACARE_WORKER_POLL_INTERVAL_MS:-3000}
+    volumes:
+      - ./deploy/recovery-actions.yml:/config/recovery-actions.yml:ro
+      - ./demo/runbooks:/config/runbooks:ro
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      db-app:
+        condition: service_healthy
+      socket-proxy:
+        condition: service_healthy
+    profiles: [core, observability, full]
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: infracare-web
+    restart: unless-stopped
+    networks: [app]
+    mem_limit: 32m
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      api:
+        condition: service_healthy
+    profiles: [core, observability, full]
+
+  # === Simulated Customer Environments (lab network) ===
+
+  nw-orders-db:
+    <<: *lab-service
+    image: postgres:17.12-alpine
+    container_name: infracare-nw-orders-db
+    networks: [lab]
+    mem_limit: 128m
+    environment:
+      POSTGRES_DB: ${DEMO_DB_NAME}
+      POSTGRES_USER: ${DEMO_DB_USER}
+      POSTGRES_PASSWORD: ${DEMO_DB_PASSWORD}
+    volumes:
+      - demo_db_data:/var/lib/postgresql/data
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DEMO_DB_USER} -d ${DEMO_DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    profiles: [core, observability, full]
+
+  nw-orders-api:
+    <<: *lab-service
+    build:
+      context: .
+      dockerfile: demo/demo-service/Dockerfile
+    container_name: infracare-nw-orders-api
+    networks: [lab]
+    mem_limit: 256m
+    cpus: "0.50"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx160m -XX:+UseSerialGC -Xss512k"
+      DEMO_SERVICE_NAME: nw-orders-api
+      DEMO_CUSTOMER_KEY: northwind
+      DEMO_PROFILE: db
+      SPRING_DATASOURCE_URL: jdbc:postgresql://nw-orders-db:5432/${DEMO_DB_NAME}
+      SPRING_DATASOURCE_USERNAME: ${DEMO_DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${DEMO_DB_PASSWORD}
+      LAB_ENDPOINTS_ENABLED: ${LAB_ENDPOINTS_ENABLED:-true}
+      LAB_TOKEN: ${LAB_TOKEN}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      nw-orders-db:
+        condition: service_healthy
+    profiles: [core, observability, full]
+
+  nw-storefront:
+    <<: *lab-service
+    build:
+      context: .
+      dockerfile: demo/nginx-demo/Dockerfile
+      args:
+        SERVICE_CONF: nw-storefront.conf
+        HTML_DIR: html/nw-storefront
+    container_name: infracare-nw-storefront
+    networks: [lab]
+    mem_limit: 16m
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      nw-orders-api:
+        condition: service_healthy
+    profiles: [core, observability, full]
+
+  gx-tracking-api:
+    <<: *lab-service
+    build:
+      context: .
+      dockerfile: demo/demo-service/Dockerfile
+    container_name: infracare-gx-tracking-api
+    networks: [lab]
+    mem_limit: 256m
+    cpus: "0.50"
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx160m -XX:+UseSerialGC -Xss512k"
+      DEMO_SERVICE_NAME: gx-tracking-api
+      DEMO_CUSTOMER_KEY: globex
+      DEMO_PROFILE: standalone
+      LAB_ENDPOINTS_ENABLED: ${LAB_ENDPOINTS_ENABLED:-true}
+      LAB_TOKEN: ${LAB_TOKEN}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    profiles: [core, observability, full]
+
+  gx-gateway:
+    <<: *lab-service
+    build:
+      context: .
+      dockerfile: demo/nginx-demo/Dockerfile
+      args:
+        SERVICE_CONF: gx-gateway.conf
+        HTML_DIR: html/gx-gateway
+    container_name: infracare-gx-gateway
+    networks: [lab]
+    mem_limit: 16m
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      gx-tracking-api:
+        condition: service_healthy
+    profiles: [core, observability, full]
+
+  # === Monitoring & Alerting Stack (obs network) ===
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.29.1-busybox
+    container_name: infracare-blackbox
+    restart: unless-stopped
+    networks: [obs, lab]
+    mem_limit: 32m
+    command:
+      - "--config.file=/etc/blackbox_exporter/config.yml"
+    volumes:
+      - ./deploy/blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9115/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    profiles: [core, observability, full]
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1-busybox
+    container_name: infracare-node-exporter
+    restart: unless-stopped
+    networks: [obs]
+    mem_limit: 32m
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9100/metrics | head -n 1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    profiles: [core, observability, full]
+
+  prometheus:
+    image: prom/prometheus:v3.16.0-busybox
+    container_name: infracare-prometheus
+    restart: unless-stopped
+    networks: [obs, lab]
+    mem_limit: 384m
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--storage.tsdb.retention.size=1GB"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/rules:/etc/prometheus/rules:ro
+      - ./deploy/prometheus/targets:/etc/prometheus/targets:ro
+      - prometheus_data:/prometheus
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    profiles: [core, observability, full]
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    container_name: infracare-alertmanager
+    restart: unless-stopped
+    networks: [obs, app]
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    volumes:
+      - ./deploy/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./deploy/alertmanager/secrets/webhook_password:/run/secrets/alertmanager_webhook_password:ro
+      - alertmanager_data:/alertmanager
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9093/-/ready || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    profiles: [core, observability, full]
+
+  grafana:
+    image: grafana/grafana:12.4.16
+    container_name: infracare-grafana
+    restart: unless-stopped
+    networks: [obs]
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    security_opt:
+      - "no-new-privileges:true"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    profiles: [observability, full]
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    container_name: infracare-mailpit
+    restart: unless-stopped
+    networks: [app]
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    security_opt:
+      - "no-new-privileges:true"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    profiles: [observability, full]

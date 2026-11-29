@@ -1,0 +1,36 @@
+id: host-resource-pressure
+title: Lab host (Docker VM) resource pressure
+applies_to:
+  alert_names: [HostHighMemory, HostDiskAlmostFull]
+  service_types: [HOST]
+evidence:
+  - id: host-mem
+    collector: prometheus
+    query: host_memory_used_ratio
+  - id: host-disk
+    collector: prometheus
+    query: host_disk_used_ratio
+findings:
+  - id: high-memory
+    classification: OBSERVED
+    when:
+      evidence: host-mem
+      field: value
+      gt: 0.9
+    text: "Docker VM memory utilization is {{ host-mem.value }}."
+  - id: high-disk
+    classification: OBSERVED
+    when:
+      evidence: host-disk
+      field: value
+      gt: 0.9
+    text: "Docker VM filesystem utilization is {{ host-disk.value }}."
+suggestions:
+  - id: suggest-host-review
+    classification: SUGGESTED
+    requires: [high-memory]
+    text: "Review container memory limits in docker-compose.yml and WSL2 memory allocation in .wslconfig."
+checklist:
+  - Inspect docker stats to identify high-memory containers
+  - Check .wslconfig memory limit on the Windows host
+  - Clean unused test artifacts only with explicit project commands

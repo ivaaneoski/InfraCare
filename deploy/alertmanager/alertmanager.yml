@@ -1,0 +1,33 @@
+route:
+  receiver: infracare-webhook
+  group_by: [alertname, customer, service]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 1h
+  routes:
+    - matchers:
+        - alertname="Watchdog"
+      receiver: infracare-heartbeat
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+
+receivers:
+  - name: infracare-webhook
+    webhook_configs:
+      - url: http://api:8080/api/v1/webhooks/alertmanager
+        send_resolved: true
+        max_alerts: 50
+        http_config:
+          basic_auth:
+            username: alertmanager
+            password_file: /run/secrets/alertmanager_webhook_password
+
+  - name: infracare-heartbeat
+    webhook_configs:
+      - url: http://api:8080/api/v1/webhooks/alertmanager/heartbeat
+        send_resolved: false
+        http_config:
+          basic_auth:
+            username: alertmanager
+            password_file: /run/secrets/alertmanager_webhook_password

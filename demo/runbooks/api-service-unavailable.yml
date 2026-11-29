@@ -1,0 +1,67 @@
+id: api-service-unavailable
+title: API service unavailable
+applies_to:
+  alert_names: [ServiceEndpointDown]
+  service_types: [API]
+evidence:
+  - id: probe-now
+    collector: probe
+  - id: probe-history
+    collector: prometheus
+    query: probe_success_history
+  - id: container
+    collector: worker
+  - id: logs
+    collector: worker
+    field: log_tail
+  - id: upstream
+    collector: inventory
+findings:
+  - id: probe-failing
+    classification: OBSERVED
+    when:
+      evidence: probe-now
+      field: success
+      equals: false
+    text: "API health probe to {{ endpoint }} failed: {{ probe-now.error }}"
+  - id: container-exited
+    classification: LIKELY
+    rule_id: api-container-exited
+    when:
+      evidence: container
+      field: status
+      in: [exited, dead]
+    text: "The API container stopped (exit code {{ container.exit_code }})."
+  - id: oom-killed
+    classification: LIKELY
+    rule_id: api-oom-killed
+    when:
+      evidence: container
+      field: oom_killed
+      equals: true
+    text: "Container was terminated by OOM killer."
+  - id: upstream-down
+    classification: LIKELY
+    rule_id: upstream-incident-active
+    when:
+      evidence: upstream
+      field: active_count
+      gt: 0
+    text: "Upstream service {{ upstream.service }} has active incident {{ upstream.reference }}."
+suggestions:
+  - id: suggest-upstream-first
+    classification: SUGGESTED
+    requires: [upstream-down]
+    text: "Resolve upstream incident {{ upstream.reference }} first."
+  - id: suggest-restart-api
+    classification: SUGGESTED
+    requires: [container-exited]
+    unless: [upstream-down]
+    action_id: restart-demo-api
+    text: "Restart the API container using the approved recovery action."
+checklist:
+  - Verify /actuator/health response and HTTP status
+  - Inspect container state, restart count, and OOM flag
+  - Check upstream database or dependency health
+  - Review recent redacted application logs
+  - Request restart only if upstream dependencies are healthy

@@ -1,0 +1,42 @@
+id: high-cpu
+title: High service CPU usage
+applies_to:
+  alert_names: [ServiceHighCpu]
+  service_types: [API, WEB, DATABASE]
+evidence:
+  - id: cpu-now
+    collector: prometheus
+    query: service_cpu_usage
+  - id: probe-now
+    collector: probe
+  - id: container
+    collector: worker
+  - id: logs
+    collector: worker
+    field: log_tail
+findings:
+  - id: cpu-elevated
+    classification: OBSERVED
+    when:
+      evidence: cpu-now
+      field: value
+      gt: 0.5
+    text: "Observed process CPU usage is {{ cpu-now.value }} (above threshold)."
+  - id: cpu-saturation
+    classification: LIKELY
+    rule_id: high-cpu-saturation
+    when:
+      evidence: cpu-now
+      field: value
+      gt: 0.5
+    text: "Service threads are saturating the allocated CPU budget; check for load spikes or active CPU-burn lab injection."
+suggestions:
+  - id: suggest-investigate-cpu
+    classification: SUGGESTED
+    requires: [cpu-elevated]
+    text: "Inspect active requests and thread activity; do not terminate the process while load is bounded or draining."
+checklist:
+  - Review CPU trend in Grafana Customer Services dashboard
+  - Check whether HTTP probe latency is also elevated
+  - Inspect recent redacted logs for tight loops or timeouts
+  - Wait for transient burst or bounded fault injection to expire

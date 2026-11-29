@@ -1,0 +1,54 @@
+services:
+  api:
+    image: ${GHCR_PREFIX}/infracare-api:${IMAGE_TAG:-latest}
+    environment:
+      SPRING_PROFILES_ACTIVE: cloud
+
+  worker:
+    image: ${GHCR_PREFIX}/infracare-worker:${IMAGE_TAG:-latest}
+
+  web:
+    image: ${GHCR_PREFIX}/infracare-web:${IMAGE_TAG:-latest}
+    ports: []
+
+  nw-orders-api:
+    image: ${GHCR_PREFIX}/infracare-demo-service:${IMAGE_TAG:-latest}
+
+  gx-tracking-api:
+    image: ${GHCR_PREFIX}/infracare-demo-service:${IMAGE_TAG:-latest}
+
+  prometheus:
+    ports: []
+
+  alertmanager:
+    ports: []
+
+  grafana:
+    ports: []
+    environment:
+      GF_SERVER_ROOT_URL: https://${INFRACARE_DOMAIN}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+
+  mailpit:
+    ports: []
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    container_name: infracare-caddy
+    restart: unless-stopped
+    networks: [app, obs]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    profiles: [full]
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

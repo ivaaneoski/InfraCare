@@ -1,0 +1,42 @@
+id: database-connection-failure
+title: Database connection failure
+applies_to:
+  alert_names: [DatabaseConnectionFailure]
+  service_types: [DATABASE, API]
+evidence:
+  - id: probe-now
+    collector: probe
+  - id: container
+    collector: worker
+  - id: logs
+    collector: worker
+    field: log_tail
+  - id: upstream
+    collector: inventory
+findings:
+  - id: probe-failing
+    classification: OBSERVED
+    when:
+      evidence: probe-now
+      field: success
+      equals: false
+    text: "Database or API check failed: {{ probe-now.error }}"
+  - id: container-exited
+    classification: LIKELY
+    rule_id: db-container-exited
+    when:
+      evidence: container
+      field: status
+      in: [exited, dead]
+    text: "The database container is not running (exit code {{ container.exit_code }})."
+suggestions:
+  - id: suggest-restart-db
+    classification: SUGGESTED
+    requires: [container-exited]
+    action_id: restart-demo-db
+    text: "Request lead approval to restart the database container."
+checklist:
+  - Confirm TCP 5432 reachability from the API network
+  - Verify database container state and logs
+  - Assess downstream API impact before taking action
+  - Obtain lead approval for database restart

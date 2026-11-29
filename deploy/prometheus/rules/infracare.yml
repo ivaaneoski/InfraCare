@@ -1,0 +1,75 @@
+groups:
+  - name: infracare.availability
+    interval: 15s
+    rules:
+      - alert: ServiceEndpointDown
+        expr: probe_success{job="blackbox-http"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} is not responding ({{ $labels.customer }})"
+          description: "HTTP probe of {{ $labels.instance }} has failed for more than 1 minute."
+          runbook_id: web-endpoint-unavailable
+
+      - alert: TcpEndpointDown
+        expr: probe_success{job="blackbox-tcp"} == 0
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "TCP endpoint of {{ $labels.service }} unreachable ({{ $labels.customer }})"
+          description: "TCP probe of {{ $labels.instance }} has failed for more than 1 minute."
+          runbook_id: tcp-endpoint-unreachable
+
+      - alert: ScrapeTargetDown
+        expr: up{job=~"demo-apps|node|infracare-api|infracare-worker"} == 0
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "Metrics target {{ $labels.service }} is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }}."
+          runbook_id: scrape-target-down
+
+  - name: infracare.resources
+    interval: 15s
+    rules:
+      - alert: ServiceHighCpu
+        expr: avg_over_time(process_cpu_usage{job="demo-apps"}[2m]) > 0.50
+        for: 2m
+        labels:
+          severity: medium
+        annotations:
+          summary: "High CPU on {{ $labels.service }} ({{ $labels.customer }})"
+          description: "Process CPU above threshold for 2 minutes."
+          runbook_id: high-cpu
+
+      - alert: HostHighMemory
+        expr: 1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.90
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "Lab host memory above 90%"
+          description: "Docker VM memory pressure."
+          runbook_id: host-resource-pressure
+
+      - alert: HostDiskAlmostFull
+        expr: (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|9p",mountpoint!~"/usr/src.*|/mnt/.*"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|9p",mountpoint!~"/usr/src.*|/mnt/.*"})) > 0.90 and on(instance,device,mountpoint) node_filesystem_readonly == 0
+        for: 10m
+        labels:
+          severity: high
+        annotations:
+          summary: "Lab host filesystem above 90%"
+          description: "Filesystem {{ $labels.mountpoint }} nearly full."
+          runbook_id: host-resource-pressure
+
+  - name: infracare.meta
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Always-firing heartbeat for pipeline health"

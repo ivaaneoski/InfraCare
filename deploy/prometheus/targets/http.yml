@@ -1,0 +1,31 @@
+- targets:
+    - http://nw-storefront:8080/healthz
+  labels:
+    customer: northwind
+    service: nw-storefront
+    tier: web
+    env: demo
+
+- targets:
+    - http://nw-orders-api:8080/actuator/health
+  labels:
+    customer: northwind
+    service: nw-orders-api
+    tier: api
+    env: demo
+
+- targets:
+    - http://gx-gateway:8080/healthz
+  labels:
+    customer: globex
+    service: gx-gateway
+    tier: web
+    env: demo
+
+- targets:
+    - http://gx-tracking-api:8080/actuator/health
+  labels:
+    customer: globex
+    service: gx-tracking-api
+    tier: api
+    env: demo

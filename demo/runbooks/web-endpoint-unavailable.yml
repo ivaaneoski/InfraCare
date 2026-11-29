@@ -1,0 +1,67 @@
+id: web-endpoint-unavailable
+title: Web endpoint unavailable
+applies_to:
+  alert_names: [ServiceEndpointDown]
+  service_types: [WEB]
+evidence:
+  - id: probe-now
+    collector: probe
+  - id: probe-history
+    collector: prometheus
+    query: probe_success_history
+  - id: container
+    collector: worker
+  - id: logs
+    collector: worker
+    field: log_tail
+  - id: upstream
+    collector: inventory
+findings:
+  - id: probe-failing
+    classification: OBSERVED
+    when:
+      evidence: probe-now
+      field: success
+      equals: false
+    text: "Probe to {{ endpoint }} failed: {{ probe-now.error }}"
+  - id: probe-passing
+    classification: OBSERVED
+    when:
+      evidence: probe-now
+      field: success
+      equals: true
+    text: "Live probe to {{ endpoint }} succeeded ({{ probe-now.latency_ms }} ms)."
+  - id: container-exited
+    classification: LIKELY
+    rule_id: web-container-exited
+    when:
+      evidence: container
+      field: status
+      in: [exited, dead]
+    text: "The container stopped (exit code {{ container.exit_code }})."
+  - id: upstream-down
+    classification: LIKELY
+    rule_id: upstream-incident-active
+    when:
+      evidence: upstream
+      field: active_count
+      gt: 0
+    text: "Upstream service {{ upstream.service }} has active incident {{ upstream.reference }}."
+suggestions:
+  - id: suggest-upstream-first
+    classification: SUGGESTED
+    requires: [upstream-down]
+    text: "Resolve upstream incident {{ upstream.reference }} first before restarting this service."
+  - id: suggest-restart
+    classification: SUGGESTED
+    requires: [container-exited]
+    unless: [upstream-down]
+    action_id: restart-nginx-demo
+    text: "Restart the web container using the approved recovery action."
+checklist:
+  - Confirm the probe failure and its duration
+  - Check container state and exit code
+  - Review recent redacted logs for errors
+  - Check upstream dependencies
+  - Request the approved recovery action if indicated
+  - Confirm recovery with an independent health check

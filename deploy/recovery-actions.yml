@@ -1,0 +1,31 @@
+version: 1
+actions:
+  - id: restart-nginx-demo
+    description: Restart the demonstration Nginx container for the affected service
+    type: CONTAINER_RESTART
+    requires_approval: true
+    timeout_seconds: 60
+    verification: HTTP_HEALTH_CHECK
+    service_types: [WEB]
+    targets:
+      nw-storefront: infracare-nw-storefront
+      gx-gateway: infracare-gx-gateway
+  - id: restart-demo-api
+    description: Restart the demonstration Spring Boot service
+    type: CONTAINER_RESTART
+    requires_approval: true
+    timeout_seconds: 90
+    verification: HTTP_HEALTH_CHECK
+    service_types: [API]
+    targets:
+      nw-orders-api: infracare-nw-orders-api
+      gx-tracking-api: infracare-gx-tracking-api
+  - id: restart-demo-db
+    description: Restart the demonstration customer database container
+    type: CONTAINER_RESTART
+    requires_approval: true
+    timeout_seconds: 120
+    verification: TCP_HEALTH_CHECK
+    service_types: [DATABASE]
+    targets:
+      nw-orders-db: infracare-nw-orders-db

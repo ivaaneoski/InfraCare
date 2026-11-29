@@ -1,0 +1,35 @@
+groups:
+  - name: infracare.slo.burnrate
+    interval: 30s
+    rules:
+      # Fast burn (14.4x over 5m and 1h) for 99.5% SLO (error budget = 0.005 -> 14.4 * 0.005 = 0.072)
+      - alert: ServiceErrorBudgetFastBurn
+        expr: |
+          (1 - avg_over_time(probe_success{job=~"blackbox-http|blackbox-tcp"}[5m])) > 0.072
+          and
+          (1 - avg_over_time(probe_success{job=~"blackbox-http|blackbox-tcp"}[1h])) > 0.072
+          and
+          count_over_time(probe_success{job=~"blackbox-http|blackbox-tcp"}[1h]) >= 60
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Fast SLO error-budget burn on {{ $labels.service }} ({{ $labels.customer }})"
+          description: "5m and 1h error rates exceed 14.4x the 0.5% error budget."
+          runbook_id: web-endpoint-unavailable
+
+      # Slow burn (6x over 30m and 6h) for 99.5% SLO (6 * 0.005 = 0.03)
+      - alert: ServiceErrorBudgetSlowBurn
+        expr: |
+          (1 - avg_over_time(probe_success{job=~"blackbox-http|blackbox-tcp"}[30m])) > 0.030
+          and
+          (1 - avg_over_time(probe_success{job=~"blackbox-http|blackbox-tcp"}[6h])) > 0.030
+          and
+          count_over_time(probe_success{job=~"blackbox-http|blackbox-tcp"}[6h]) >= 120
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "Slow SLO error-budget burn on {{ $labels.service }} ({{ $labels.customer }})"
+          description: "30m and 6h error rates exceed 6x the 0.5% error budget."
+          runbook_id: web-endpoint-unavailable

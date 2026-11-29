@@ -1,0 +1,28 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: ${DEMO_SERVICE_NAME:demo-service}
+  profiles:
+    active: ${DEMO_PROFILE:standalone}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      service: ${DEMO_SERVICE_NAME:demo-service}
+      customer: ${DEMO_CUSTOMER_KEY:demo}
+
+demo:
+  service-name: ${DEMO_SERVICE_NAME:demo-service}
+  customer-key: ${DEMO_CUSTOMER_KEY:demo}
+  lab:
+    enabled: ${LAB_ENDPOINTS_ENABLED:false}
+    token: ${LAB_TOKEN:}

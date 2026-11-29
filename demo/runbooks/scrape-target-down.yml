@@ -1,0 +1,40 @@
+id: scrape-target-down
+title: Prometheus scrape target down
+applies_to:
+  alert_names: [ScrapeTargetDown]
+  service_types: [API, WEB, HOST, PLATFORM]
+evidence:
+  - id: up-now
+    collector: prometheus
+    query: scrape_target_up
+  - id: probe-now
+    collector: probe
+  - id: container
+    collector: worker
+  - id: upstream
+    collector: inventory
+findings:
+  - id: target-unreachable
+    classification: OBSERVED
+    when:
+      evidence: up-now
+      field: value
+      equals: 0
+    text: "Prometheus scrape metric up == 0 for this service."
+  - id: container-down
+    classification: LIKELY
+    rule_id: scrape-container-stopped
+    when:
+      evidence: container
+      field: status
+      in: [exited, dead]
+    text: "Container is stopped (exit code {{ container.exit_code }})."
+suggestions:
+  - id: suggest-check-endpoint
+    classification: SUGGESTED
+    requires: [target-unreachable]
+    text: "Verify the service container is running and /actuator/prometheus is reachable on the obs network."
+checklist:
+  - Confirm whether Prometheus can resolve and reach the target
+  - Check container state and recent logs
+  - Verify monitoring network connectivity
