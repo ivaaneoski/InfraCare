@@ -36,6 +36,11 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Normalize lowercase image repository
+        id: meta
+        run: |
+          repo_lower="${GITHUB_REPOSITORY,,}"
+          echo "image=${REGISTRY}/${repo_lower}-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
       - name: Build and push multi-arch image
         uses: docker/build-push-action@v6
         with:
@@ -44,14 +49,23 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ github.repository }}-${{ matrix.name }}:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ github.repository }}-${{ matrix.name }}:${{ github.ref_name }}
+            ${{ steps.meta.outputs.image }}:${{ github.sha }}
+            ${{ steps.meta.outputs.image }}:${{ github.ref_name }}
       - name: Trivy vulnerability scan
         uses: aquasecurity/trivy-action@0.29.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ github.repository }}-${{ matrix.name }}:${{ github.sha }}
+          image-ref: ${{ steps.meta.outputs.image }}:${{ github.sha }}
           format: sarif
           output: trivy-${{ matrix.name }}.sarif
           severity: CRITICAL,HIGH
           exit-code: "1"
           ignore-unfixed: true
+      - name: Upload Trivy SARIF report
+        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles(format('trivy-{0}.sarif', matrix.name)) != ''
+        with:
+          sarif_file: trivy-${{ matrix.name }}.sarif
+          category: trivy-${{ matrix.name }}

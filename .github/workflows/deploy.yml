@@ -7,6 +7,16 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      - name: Validate deployment secrets
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+        run: |
+          if [ -z "$VM_HOST" ] || [ -z "$VM_USER" ] || [ -z "$VM_SSH_KEY" ]; then
+            echo "::error::Missing required repository secrets: VM_HOST, VM_USER, VM_SSH_KEY."
+            exit 1
+          fi
       - name: Deploy over SSH
         uses: appleboy/ssh-action@v1.2.0
         with:
