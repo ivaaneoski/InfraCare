@@ -53,18 +53,45 @@ jobs:
           tags: |
             ${{ steps.meta.outputs.image }}:${{ github.sha }}
             ${{ steps.meta.outputs.image }}:${{ github.ref_name }}
+      - name: Set up Trivy
+        uses: aquasecurity/setup-trivy@v0.2.6
+        with:
+          version: v0.70.0
+          cache: true
+          token: ${{ github.token }}
+      - name: Cache Trivy vulnerability DB
+        uses: actions/cache@v5
+        with:
+          path: .cache/trivy
+          key: trivy-db-${{ runner.os }}
       - name: Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@v0.36.0
         env:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          image-ref: ${{ steps.meta.outputs.image }}:${{ github.sha }}
-          format: sarif
-          output: trivy-${{ matrix.name }}.sarif
-          severity: CRITICAL,HIGH
-          exit-code: "1"
-          ignore-unfixed: true
+          TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
+        run: |
+          for attempt in 1 2 3; do
+            rm -f "trivy-${{ matrix.name }}.sarif"
+            set +e
+            trivy image \
+              --format sarif \
+              --output "trivy-${{ matrix.name }}.sarif" \
+              --severity CRITICAL,HIGH \
+              --ignore-unfixed \
+              --exit-code 1 \
+              "${{ steps.meta.outputs.image }}:${{ github.sha }}"
+            rc=$?
+            set -e
+            if [ -s "trivy-${{ matrix.name }}.sarif" ]; then
+              if [ "$rc" -ne 0 ]; then
+                trivy image --skip-db-update --skip-java-db-update --format table --severity CRITICAL,HIGH --ignore-unfixed --exit-code 0 "${{ steps.meta.outputs.image }}:${{ github.sha }}" || true
+              fi
+              exit "$rc"
+            fi
+            echo "Trivy scan failed prior to SARIF generation (attempt ${attempt}/3); retrying in 15s..."
+            sleep 15
+          done
+          exit 1
       - name: Upload Trivy SARIF report
         uses: github/codeql-action/upload-sarif@v4
         if: always() && hashFiles(format('trivy-{0}.sarif', matrix.name)) != ''
