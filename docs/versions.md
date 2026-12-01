@@ -6,7 +6,7 @@ All versions below were verified at project bootstrap (2026-11-29). No `latest`,
 
 | Component | Pinned Version | Notes |
 |---|---|---|
-| Java | `21.0.13.1+2` (local) / `eclipse-temurin:21-jdk-noble` & `21-jre-noble` (containers) | Multi-arch (`amd64`/`arm64`) LTS |
+| Java | `21.0.13.1+2` (local) / `eclipse-temurin:21-jdk-noble` (build) & `21-jre-alpine` (runtime) | Multi-arch (`amd64`/`arm64`) LTS |
 | Maven (via Wrapper) | `3.9.11` | `mvnw.cmd` / `mvnw` |
 | Node.js | `22-alpine3.24` (container) / `20.14.0+` (local) | LTS runtime for frontend build |
 

@@ -12,10 +12,9 @@ COPY demo/demo-service/pom.xml demo/demo-service/pom.xml
 
 RUN chmod +x mvnw && ./mvnw -B -pl libs/contracts,apps/worker -DskipTests package
 
-FROM eclipse-temurin:21-jre-noble
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10002 --no-create-home workeruser
+FROM eclipse-temurin:21-jre-alpine
+RUN apk upgrade --no-cache && apk add --no-cache curl \
+    && adduser -S -u 10002 -H workeruser
 
 WORKDIR /app
 COPY --from=build /workspace/apps/worker/target/infracare-worker-*.jar /app/app.jar
