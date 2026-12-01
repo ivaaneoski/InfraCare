@@ -47,9 +47,16 @@ Executed inside `eclipse-temurin:21.0.13.1_2-jdk-noble` container against `/var/
 - **Scenarios C, F, G**: Verified `cpu-burn` active (`cpuBurnActive: true`), `latency` (`1500ms` delay -> `/api/info` `HTTP 200` in `2,576 ms`), `error-rate` (`100%` -> `/api/info` `HTTP 503`), and clean `.\infracare.ps1 reset` restoring `HTTP 200`.
 - **Scenario D**: Stopped `infracare-nw-orders-db` -> created `INC-0013 (OPEN)` with impact summary `downstreamServices=2, downstreamIncidents=2`, followed by clean reset back to 16 healthy containers.
 - **Browser UI E2E (`apps/web/e2e/scenario-a.spec.ts` via Chrome)**: `1 passed (5.7s)` — logged in as `admin`, navigated `/overview`, `/incidents`, `/incidents/:id`, `/board`, `/customers`, `/services`, `/tickets`, `/knowledge`, `/reports` (including `/api/v1/reports/availability?window=7d`), `/lab`, and `/admin` + triggered chain verification with zero uncaught page errors, zero post-login console errors, and zero HTTP `5xx` responses.
+- **Frontend Lint & Build (`apps/web`)**: `npm run lint` (`eslint src` with [eslint.config.mjs](file:///d:/Programming/InfraCare/apps/web/eslint.config.mjs)), `npm run build`, and `npm test` (`5/5`) passed (`exit 0`).
 
-## 4. Known Environment Limitations / Unverified Items
+## 4. GitHub Actions CI/CD Verification
+
+- **CI (`ci.yml`)**: Verified passing on GitHub Actions (`backend` `./mvnw -B verify` including Testcontainers ITs, `frontend` lint/build/test, `compose` config & image build).
+- **CodeQL (`codeql.yml`)**: Verified passing on GitHub Actions for `java-kotlin` and `javascript-typescript`.
+- **Release Images (`release.yml`)**: Verified multi-arch (`linux/amd64`, `linux/arm64`) builds, GHCR image pushes, Trivy `CRITICAL,HIGH` scans, and SARIF uploads passing for all 4 images (`api`, `worker`, `web`, `demo-service`) starting at tag `v0.1.5` (`BouncyCastle 1.87` + `Guava 33.7.2-jre` + OS package upgrades).
+
+## 5. Known Environment Limitations / Unverified Items
 
 - Docker runs via WSL2 Ubuntu Docker Engine `29.1.3` rather than native Docker Desktop for Windows; `buildx` plugin is absent (legacy Docker builder handles all `Dockerfile` builds cleanly).
 - Antigravity built-in `browser` subagent could not attach because `chrome_devtools` MCP is not active on this host; live Chrome UI E2E verification was executed directly via Playwright (`channel: 'chrome'`).
-- Cloud VM overlay ([docker-compose.cloud.yml](file:///d:/Programming/InfraCare/docker-compose.cloud.yml), Caddy TLS, Linux deploy scripts, GitHub Actions workflows) was authored and kept in the repository, but not executed against a remote cloud VM or GitHub Actions runner.
+- Cloud VM deployment ([docker-compose.cloud.yml](file:///d:/Programming/InfraCare/docker-compose.cloud.yml), Caddy TLS, Linux deploy scripts, and `.github/workflows/deploy.yml`) was authored and checked syntactically, but not executed against a remote cloud VM.
