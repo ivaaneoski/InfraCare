@@ -18,6 +18,7 @@ jobs:
       security-events: write
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - name: api
@@ -52,17 +53,6 @@ jobs:
           tags: |
             ${{ steps.meta.outputs.image }}:${{ github.sha }}
             ${{ steps.meta.outputs.image }}:${{ github.ref_name }}
-      - name: Print Trivy summary table
-        uses: aquasecurity/trivy-action@v0.36.0
-        env:
-          TRIVY_USERNAME: ${{ github.actor }}
-          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          image-ref: ${{ steps.meta.outputs.image }}:${{ github.sha }}
-          format: table
-          severity: CRITICAL,HIGH
-          exit-code: "0"
-          ignore-unfixed: true
       - name: Trivy vulnerability scan
         uses: aquasecurity/trivy-action@v0.36.0
         env:
